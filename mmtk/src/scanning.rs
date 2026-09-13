@@ -139,11 +139,23 @@ impl<const COMPRESSED: bool> Scanning<OpenJDK<COMPRESSED>> for VMScanning {
         {
             w.push(Box::new(ScanNewWeakHandleRoots::new(factory.clone())) as _);
         }
-        if crate::singleton::<COMPRESSED>()
+        let unloading_classes = crate::singleton::<COMPRESSED>()
             .get_plan()
-            .current_gc_should_perform_class_unloading()
-        {
+            .current_gc_should_perform_class_unloading();
+        // Generational plans move every surviving nursery object, but their nursery
+        // GCs do not perform class unloading, so the branch below would never scan
+        // the weak StringTable. `ScanNewWeakHandleRoots` does not cover it either --
+        // `mmtk_register_new_weak_handle` has no callers, so NURSERY_WEAK_HANDLE_ROOTS
+        // is always empty. That left interned strings promoted out of the nursery with
+        // stale entries in the StringTable, crashing the VM in java_lang_String::equals.
+        let generational = crate::singleton::<COMPRESSED>()
+            .get_plan()
+            .generational()
+            .is_some();
+        if unloading_classes || generational {
             w.push(Box::new(ScanWeakStringTableRoots::new(factory.clone())) as _);
+        }
+        if unloading_classes {
             w.push(Box::new(ScanWeakCodeCacheRoots::new(factory.clone())) as _);
         }
         memory_manager::add_work_packets(

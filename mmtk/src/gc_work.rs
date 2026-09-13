@@ -257,8 +257,10 @@ impl<VM: VMBinding, F: RootsWorkFactory<VM::VMSlot>> GCWork<VM>
     for ScanWeakStringTableRoots<VM::VMSlot, F>
 {
     fn do_work(&mut self, _worker: &mut GCWorker<VM>, mmtk: &'static MMTK<VM>) {
-        let scan_all_strong_roots = mmtk.get_plan().current_gc_should_perform_class_unloading();
-        assert!(scan_all_strong_roots);
+        debug_assert!(
+            mmtk.get_plan().current_gc_should_perform_class_unloading()
+                || mmtk.get_plan().generational().is_some()
+        );
         unsafe {
             ((*UPCALLS).scan_string_table_roots)(
                 to_slots_closure_weak::<VM::VMSlot, F>(&mut self.factory),
